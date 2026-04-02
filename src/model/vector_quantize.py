@@ -4,6 +4,7 @@ import torch.nn.functional as F
 import torch.nn.init as init
 from einops import rearrange
 from src.model.rank_reconstruct import reconstruct
+from src.model.blocks import SigmoidMask
 
 from src.utils import append_tensor_to_npy
 import random
@@ -19,7 +20,9 @@ class LRVQ(nn.Module):
         ##### Vector quantization
         self.quantizer = VQVAEQuantize(args.num_embeddings, embedding_dim)
         
-    def forward(self, x):
+        self.mask = SigmoidMask(embedding_dim * input_channels)
+        
+    def forward(self, x, T):
         ##### Vector quantization
         s_x = x.size(1)
         
@@ -28,13 +31,17 @@ class LRVQ(nn.Module):
         
         z_q, latent_loss, ind = self.quantizer(z_q)  # Map vectors to their nearest size
         
-        z_q = rearrange(z_q, "b (s iter rank inc) emb -> (b s) (iter inc) rank emb", s = s_x, iter = self.args.iterations,
+        z_q = rearrange(z_q, "b (s iter rank inc) emb -> b s (iter inc rank) emb", s = s_x, iter = self.args.iterations,
                         rank = 2*self.args.rank, inc = self.in_c, emb = self.embedding_dim)
       
         ##### Low-Rank Reconstruction
+        # mask = self.mask(z_q.transpose(2, 3), T).transpose(2, 3)
+        # z_q = (z_q * mask)
+        z_q = rearrange(z_q, "b s (iter inc rank) emb -> (b s) (iter inc) rank emb", iter = self.args.iterations,
+                        rank = 2*self.args.rank, inc = self.in_c, emb = self.embedding_dim)
         x_hat = reconstruct(z_q, self.args.iterations, self.args.rank, self.in_c)
         
-        return x_hat, latent_loss, ind
+        return x_hat, latent_loss, ind, torch.tensor(0.0)
     
     
 class VQVAEQuantize(nn.Module):

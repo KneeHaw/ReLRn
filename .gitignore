@@ -3,3 +3,4 @@ datasets
 temp_data
 *__pycache__*
 old
+*temp*

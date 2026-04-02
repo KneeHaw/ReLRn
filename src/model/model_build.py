@@ -19,7 +19,8 @@ class topModel(nn.Module):
     def __init__(self, args, input_channels=3, embedding_dim=32):
         super().__init__()
         self.args=args
-        self.sub_im_size = 64 if args.model != "lr-svdinit" else args.im_size
+        print(args)
+        self.sub_im_size = args.sub_im_size if args.model != "lr-svdinit" else args.im_size
         self.split_size = self.sub_im_size // args.embedding_dim
         
         self.lr_encoder = {"lr-svdinit": VQVAE_LRInit(args, self.split_size, input_channels, args.embedding_dim), 
@@ -27,30 +28,30 @@ class topModel(nn.Module):
                           "lr-conv": VQVAE_LRCONV(args, self.split_size, input_channels, args.embedding_dim), 
                           "lr-trans": VQVAE_LowRank(args, self.split_size, input_channels, args.embedding_dim)
                          }[args.model]
-        self.lr_vq = LRVQ(args, self.split_size, input_channels, embedding_dim)
+        self.lr_vq = LRVQ(args, self.split_size, input_channels, args.embedding_dim)
 
-        self.entropy_encoder = Transformer(2*args.n_hid, 128, num_layers=2)
-        self.entropy_vq = VQVAEQuantize(1024, 128)
-        
-        self.patch_trans = LowRankRefiner(input_channels, 64, 128, None)
+        self.entropy_encoder = Transformer(2*args.n_hid, args.prior_dim, num_layers=2) # EntropyTrans(args, self.split_size, input_channels, embedding_dim)
+        # self.entropy_vq = VQVAEQuantize(args.prior_num_emb, args.prior_dim)
+        self.patch_trans = LowRankRefiner(args, input_channels, args.refine_dim, args.prior_dim, None)
         
         self.smooth_conv = nn.Sequential(*[ResidualBlock(input_channels, args.dec_scalar, args.k1)] * args.num_smooth_blocks)
         # self.smooth_conv = nn.Sequential(*[MobileNetBlock(input_channels, args.dec_scalar, args.k1)] * args.num_smooth_blocks)
-    def forward(self, x):        
+    def forward(self, x, T):        
         ## Perform split1 if applicable
         if self.args.im_size > self.sub_im_size:
             x = patches_from_tensor(x, self.sub_im_size)
 
         ####
         z_t, z = self.lr_encoder(x)
-        x_hat, latent_loss0, ind0 = self.lr_vq(z_t)
-        
+        x_hat, latent_loss0, ind0, mask = self.lr_vq(z_t, T)
         ####
         z_u = self.entropy_encoder(z).permute(1, 0, 2)
         # z_u, latent_loss1, ind1 = self.entropy_vq(z_u)
-        z_u = z_u.reshape(-1, 128)
-        
-        # x_hat = self.patch_trans(x_hat, z_u)
+        # print(x_hat.shape, z_u.shape)
+
+        z_u = z_u.reshape(-1, z_u.shape[2])
+
+        x_hat = self.patch_trans(x_hat, z_u)
         
         x_hat = rearrange(x_hat, "(b h w) in_c p1 p2 -> b in_c (h p1) (w p2)", 
                           p1 = self.args.embedding_dim, p2 = self.args.embedding_dim, 
@@ -65,11 +66,11 @@ class topModel(nn.Module):
         # if self.args.smooth_conv:
         #     x_hat = self.smooth_conv(x_hat)
         else:
-            raise ValueError("bruh do ur job right")
+            raise ValueError("No sub-image patching... mistake?")
         x_hat = x_hat.clamp(0.0, 1.0) # clamp for expected range
         
         
-        return x_hat, latent_loss0, ind0 # 
+        return x_hat, latent_loss0, ind0, mask # 
     
 class EntropyTrans(nn.Module):
     def __init__(self, args, split_size, input_channels=3, embedding_dim=16):
@@ -82,8 +83,7 @@ class EntropyTrans(nn.Module):
         self.embed_patches = EmbedPatches(split_size, embedding_dim, patch_dim, args.n_hid)
         
         ##### Encoding transformer
-        self.enc_dim = embedding_dim * args.iterations * (2*args.rank) * input_channels
-        self.rank_transformer = Transformer(2*args.n_hid, self.enc_dim, num_layers=1 if args.n_hid == 64 else 2)   # h/w to 4, 4
+        self.entropy_transformer = Transformer(2*args.n_hid, 128, num_layers=2)
         
         ##### Vector quantization
         
@@ -92,7 +92,7 @@ class EntropyTrans(nn.Module):
         z = self.embed_patches(x)  
         
         ##### Encoding transformer
-        z_r = self.rank_transformer(z)  # -> (B, num_patches, enc_dim)
+        z_r = self.entropy_transformer(z)  # -> (B, num_patches, enc_dim)
         
         return z_r
 
@@ -141,7 +141,6 @@ class VQVAE_LRInit(nn.Module):
 
         return x_hat, latent_loss, ind
     
-
 class VQVAE_LRFC(nn.Module):
     def __init__(self, args, split_size, input_channels=3, embedding_dim=16):
         super().__init__()
@@ -165,7 +164,6 @@ class VQVAE_LRFC(nn.Module):
 
             return x_hat, latent_loss, ind
 
-
 class LambdaLayer(nn.Module):
     def __init__(self, lambd):
         super(LambdaLayer, self).__init__()
@@ -173,7 +171,6 @@ class LambdaLayer(nn.Module):
 
     def forward(self, x):
         return self.lambd(x)
-
 
 class VQVAE_LRCONV(nn.Module):
     def __init__(self, args, split_size, input_channels=3, embedding_dim=16):

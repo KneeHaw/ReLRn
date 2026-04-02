@@ -1,4 +1,8 @@
 import math
+import torch
+import numpy as np
+import matplotlib.pyplot as plt
+import os
 
 def param_count(model, _print=True, name_filter=""):
     total_params = 0
@@ -86,7 +90,6 @@ def calc_MACs(model_name, args):
     
     
 def gen_3D(args):
-    # from mpl_toolkits.mplot3d import Axes3D
     hidden = 3*args.dec_scalar
     im_h = 768
     im_w = 512
@@ -108,3 +111,81 @@ def gen_3D(args):
     
     print(f"{get_mobile_MACs():,}")
     print(f"{get_residual_MACs():,}")
+    
+    
+def sample_result(valid_loader, vae_model, images_dir, run_name):
+    """
+    Take a sample of four images from the dataset for fidelity observations
+    """
+    vae_model.eval()
+    images = []
+    labels = []
+    num_samples = 4
+    idxs = [i for i in range(num_samples)]
+    
+    with torch.no_grad():
+        for i, (item, target) in enumerate(valid_loader):
+            print(i)
+            if i >= num_samples:
+                break        
+            target = target.cuda()
+            input_var = torch.autograd.Variable(item.cuda())
+            
+            # Forward pass
+            output, latent_loss, ind, _ = vae_model(input_var, 0.0001)
+            out_np = np.transpose(output.cpu().detach().numpy(), (0, 2, 3, 1))  # Change to (B, H, W, C)
+            target_np = np.transpose(target.cpu().detach().numpy(), (0, 2, 3, 1))  # Change to (B, H, W, C)))
+            
+            select_target = target_np[0, :, :, :]
+            select_out = out_np[0, :, :, :]
+            images.append(select_target)
+            images.append(select_out)
+            err_mse = np.mean(np.square(select_out - select_target))
+            err_mae = np.mean(np.abs(select_out - select_target))
+            err_psnr = 10 * np.log10(1 / err_mse)
+            labels.append(f"{err_mae:.3f} | {err_mse:.3f} | {err_psnr: .3f}")
+             
+        fig, axes = plt.subplots(num_samples, 2, figsize=(6, 14))  # 8 rows, 2 columns
+
+        for i, ax in enumerate(axes.flat):
+            if i % 2 == 1:
+                ax.set_title(labels[i // 2])
+            ax.imshow(images[i], cmap='gray' if images[i].ndim == 2 else None)
+            ax.axis('off')  # Hide axis ticks and labels
+
+        plt.tight_layout()
+        plt.show()
+        print("Saving figure...", os.path.join(images_dir, f"{run_name}.png"))
+        plt.savefig(os.path.join(images_dir, f"{run_name}.png"))
+        plt.close()
+        
+
+def sample_psnr(valid_loader, vae_model):
+    """
+    Take a 1000 image subset to obtain average PSNR estimate
+    """
+    vae_model.eval()
+    num_samples = 1000
+    with torch.no_grad():
+        psnrs = []
+        for i, item in enumerate(valid_loader):
+            if item is None:
+                continue
+            (input_item, target) = item
+            
+            if i >= num_samples:
+                break        
+            target = target.cuda()
+            input_var = torch.autograd.Variable(input_item)
+            output, latent_loss, ind, _ = vae_model(input_var, 0.0001)
+            
+            out_np = np.transpose(output.cpu().detach().numpy(), (0, 2, 3, 1))  # Change to (B, H, W, C)
+            target_np = np.transpose(target.cpu().detach().numpy(), (0, 2, 3, 1))  # Change to (B, H, W, C)))
+            
+            select_target = target_np[0, :, :, :]
+            select_out = out_np[0, :, :, :]
+            err_mse = np.mean(np.square(select_out - select_target))
+            err_psnr = 10 * np.log10(1 / err_mse)
+            psnrs.append(err_psnr)
+            
+        print("avg psnr: ", sum(psnrs) / len(psnrs))

@@ -30,7 +30,7 @@ def save_checkpoint(state, filename='checkpoint.pth'):
     print(f"Saving checkpoint! Val Loss = {reported_L}")
     torch.save(state, filename, pickle_module=dill)
     
-class Timer:
+class IterTimer:
     def __init__(self, total):
         self.total = total
         self.accum = 0
@@ -64,6 +64,19 @@ class Timer:
         else:
             format_addition = ''
         print(build_str, end=format_addition)
+        
+class TimeIt():
+    def __init__(self, message=""):
+        self.message = message
+        
+    def __enter__(self):
+        self.start = time.time()
+        return self
+
+    def __exit__(self, *args):
+        self.end = time.time()
+        print(f"{self.message} {self.end - self.start:.2f} sec\n")
+    
         
 def append_tensor_to_npy(tensor, filename):
     array = tensor.detach().cpu().numpy()

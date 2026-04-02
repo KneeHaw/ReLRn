@@ -1,6 +1,6 @@
 import torch
 import numpy as np
-from src.utils import Timer
+from src.utils import *
 import pandas as pd
 
 def rank_rep(input_tensor, rank):
@@ -38,7 +38,7 @@ def run_successive_rank_test(og_tens: torch.Tensor, ranks: list, iterations: lis
     # print(f"Proceeding with rank={rank}, iterations={iterations}")
     
     data = {}
-    with Timer(len(ranks)*len(iterations)) as timer:
+    with IterTimer(len(ranks)*len(iterations)) as timer:
         for rank in ranks:
             for i in iterations:
                 reduced_tensors = []

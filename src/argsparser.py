@@ -13,23 +13,23 @@ def get_parser():
     parser.add_argument('--model', dest='model', help='Choose a model to run the network on'
                         '{lr-svdinit, lr-fc, lr-conv, lr-trans}', default='lr-trans', type=str)
     parser.add_argument('--dataset', dest='dataset', 
-                        help='Choose a dataset to run the network on from'
-                             '{MNIST, CIFAR10, CELEBA, ImageNet}', default='ImageNet', type=str)
-    parser.add_argument('--load-model', default='mobile_test_lr-trans_ImageNet_20ep_0p0003LR_48batch_256hid_4096emb_32dim_1iter_4rank_Truesmooth_3dec',
+                        help='Choose a dataset to run the z on from'
+                             '{MNIST, CIFAR10, CELEBA, ImageNet, AID}', default='AID', type=str)
+    parser.add_argument('--load-model', default='',
                         # mobile_test_lr-trans_ImageNet_2ep_0p0003LR_96batch_256hid_8192emb_32dim_1iter_4rank_Truesmooth_3dec 
                         type=str, metavar='PATH',
                         help='model name to load desired checkpoint (default: \'\'). Loads from ./saved/models/[name]')
     parser.add_argument('--save-dir', dest='save_dir',
-                        help='The directory used to save models/logs/images',
+                        help='The directory used to save models/logs/images. default=./saved/',
                         default='./saved/', type=str)
     parser.add_argument('--notes', dest='notes',
                         help='notes to add to the run name',
-                        default='mobile_test', type=str)
+                        default='sparse', type=str)
     parser.add_argument('-j', '--workers', default=4, type=int, metavar='N',
                         help='number of data loading workers (default: 4)')
-    parser.add_argument('--print-freq', default=50, type=int, metavar='N',
+    parser.add_argument('--print-freq', default=100, type=int, metavar='N',
                         help='num minibatches before printing statistics. Default: 50.')
-    parser.add_argument('-g', '--gpus', default="0,2,3", type=str, metavar='N',
+    parser.add_argument('-g', '--gpus', default="0,1,2,3", type=str, metavar='N',
                         help='GPUs (e.g. "0", "1,2") to use for training')
     
     ############################################################################
@@ -37,7 +37,7 @@ def get_parser():
     ############################################################################
     parser.add_argument('--epochs', default=20, type=int, metavar='N',
                         help='number of total epochs to run')
-    parser.add_argument('-b', '--batch-size', default=16*3, type=int,
+    parser.add_argument('-b', '--batch-size', default=16, type=int,
                         metavar='N', help='mini-batch size (default: 128)')
     parser.add_argument('--lr', '--learning-rate', default=0.0003, type=float,
                         metavar='LR', help='initial learning rate')
@@ -47,12 +47,21 @@ def get_parser():
     ##################
     ## VQVAE Settings 
     ##################
-    parser.add_argument("--num-embeddings", type=int, default=4096, 
+    parser.add_argument("--num-embeddings", type=int, default=8192, 
                         help="vocabulary size; number of possible discrete states")
-    parser.add_argument("--embedding-dim", type=int, default=32,
+    parser.add_argument("--embedding-dim", type=int, default=16,
                         help="size of the vector of the embedding of each discrete token. Doubles as patch_size for low rank!")
     parser.add_argument("--n-hid", type=int, default=256, 
                         help="number of channels controlling the size of the model")
+    
+    parser.add_argument("--prior-num-emb", type=int, default=4096, 
+                        help="num of VQ codebook entries for prior latents")
+    parser.add_argument("--prior-dim", type=int, default=128, 
+                        help="dim of prior latents")
+    parser.add_argument("--refine-dim", type=int, default=64, 
+                        help="channels lr image expands to during refiner")
+    parser.add_argument("--sub-im-size", type=int, default=32, 
+                        help="Size of Patch 1")
     
     ######################
     ## Low Rank Settings 
@@ -60,7 +69,7 @@ def get_parser():
     # (3*2*1*1*log2(4096))/(8*8) -> 72/64 -> 9/8 = 1.125
     parser.add_argument("--iterations", type=int, default=1, 
                         help="Number of attempts to reduce reconstruction error")
-    parser.add_argument("--rank", type=int, default=4, 
+    parser.add_argument("--rank", type=int, default=8, 
                         help="Number of vectors in each matrix A_i and B_i used for reconstruction")
     parser.add_argument('--smooth-conv', dest='smooth_conv', default=True,
                         type=bool, help='allow smoothing conv?')

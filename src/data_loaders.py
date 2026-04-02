@@ -6,6 +6,8 @@ import torchvision.datasets as datasets
 from torch.utils.data.distributed import DistributedSampler
 from PIL import Image
 from torch.utils.data import Dataset
+from torchvision.datasets import ImageFolder
+from sklearn.model_selection import train_test_split
 import os
 from src.lr_approx import rank_vecs
 from src.model.patch_utils import patches_from_tensor
@@ -20,6 +22,8 @@ def toSVD(x, args):
 def get_loaders(dataset, args, worker_init_fn):
     batch_size = args.batch_size
     workers = args.workers
+    im_size = 32
+    
     if dataset == 'CIFAR10':
         train_dataset = datasets.CIFAR10(root='/home/kneehaw/datasets/CIFAR10_data', train=True, transform=transforms.Compose([
                 transforms.RandomHorizontalFlip(),
@@ -106,6 +110,8 @@ def get_loaders(dataset, args, worker_init_fn):
                 transforms.ToTensor(),
             ]))
         
+        im_size = 64
+        
     elif dataset=="ImageNet":
         train_path = "/home/kneehaw/datasets/ImageNet/training"
         val_path = "/home/kneehaw/datasets/ImageNet/validation"
@@ -152,7 +158,7 @@ def get_loaders(dataset, args, worker_init_fn):
                 if (sample.shape[0] != 3): return None # print(self.root_dir, self.images[idx])
                 # print(sample.shape)
                 # sample = image
-                return sample
+                return sample # (sample, sample)
             
         train_dataset = ImageNetDataset(root_dir=train_path, transform=transforms.Compose([
                 transforms.RandomResizedCrop((256, 256)),
@@ -168,15 +174,51 @@ def get_loaders(dataset, args, worker_init_fn):
                 transforms.Resize((256, 256)),
                 transforms.ToTensor(),
             ]))
-                
+        
+        im_size = 256
+    
+    elif dataset=="AID":
+        path = "/home/kneehaw/.cache/kagglehub/datasets/jiayuanchengala/aid-scene-classification-datasets/versions/1"
+        paths_exist = [os.path.exists(path)]
+        if False in paths_exist:
+            print("Download and format the dataset into the following structure:\n\
+                   /home/kneehaw/.cache/kagglehub/datasets/jiayuanchengala/aid-scene-classification-datasets/versions/1\n\
+                       -> testing/\n\
+                            -> *.JPEG\n\
+                       -> training/\n\
+                            -> *.JPEG\n\
+                       -> validation/\n\
+                            -> *.JPEG\n\
+                                ")
+        transform = transforms.Compose([
+            transforms.Resize((256, 256)),
+            transforms.ToTensor()
+        ])
+
+        dataset_ = ImageFolder(root=path, transform=transform)
+
+        # Split dataset into training and validation sets
+        train_idx, val_idx = train_test_split(list(range(len(dataset_))), test_size=0.2, random_state=42)
+        train_dataset = torch.utils.data.Subset(dataset_, train_idx)
+        val_dataset = torch.utils.data.Subset(dataset_, val_idx)
+        test_dataset = None
+        im_size = 256
+        
     else:
         raise ValueError("Incorrect dataset selection, check paramaeters")
 
-    def collate_fn_(batch):
+    def collate_fn_IMG(batch):
             batch = list(filter(lambda x: x is not None, batch))
             return (torch.stack(batch, dim=0), torch.stack(batch, dim=0))#torch.cat([torch.zeros(1) for x in batch]))
-    collate_fn = collate_fn_ if dataset=="ImageNet" else None
-    
+    def collate_fn_AID(batch):
+        images, labels = zip(*batch)
+        # Stack the images into a batch tensor
+        images = torch.stack(images)
+        
+        return (images, images)
+    # print("\n\nTEST: ", dataset, "\n\n")
+    collate_fn = collate_fn_IMG if dataset=="ImageNet" else None
+    collate_fn = collate_fn_AID if dataset=="AID" else collate_fn
     train_sampler = DistributedSampler(train_dataset)
     
     train_loader = torch.utils.data.DataLoader(train_dataset, collate_fn=collate_fn,
@@ -194,4 +236,4 @@ def get_loaders(dataset, args, worker_init_fn):
         
 
 
-    return train_loader, val_loader, test_loader
+    return train_loader, val_loader, test_loader, im_size

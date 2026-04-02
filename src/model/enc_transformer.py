@@ -142,6 +142,7 @@ class EmbedPatches(nn.Module):
         return A_out.flatten()
 
     def forward(self, x):
+        # print(x.shape)
         patches = self.to_patch_embedding(x)
         pos_patches = patches + self.pos_embedding.to(patches.device)
         return pos_patches
